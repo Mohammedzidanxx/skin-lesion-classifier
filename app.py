@@ -126,8 +126,15 @@ def get_model():
     return model, classes, note
 
 
-st.title("تصنيف آفات الجلد")
-st.caption("7 فئات من مجموعة HAM10000 · ResNet-18 مدرّب بـtransfer learning · مشروع دراسي، مش أداة تشخيص")
+st.title("تصنيف آفات الجلد · Skin Lesion Classifier")
+st.caption("HAM10000")
+
+st.info(
+    "ارفع صورة dermoscopy لآفة جلدية.\n"
+    "Upload a dermoscopy image of a skin lesion.\n\n"
+    "أي صورة تانية الموديل هيختار لها أقرب فئة من السبعة، والنتيجة مالهاش معنى.\n"
+    "Any other image still gets one of the seven classes, and that result means nothing."
+)
 
 if not os.path.exists(CKPT):
     st.error(
@@ -138,46 +145,50 @@ if not os.path.exists(CKPT):
 
 model, classes, load_note = get_model()
 
-uploaded = st.file_uploader("ارفع صورة الآفة", type=["jpg", "jpeg", "png"])
+uploaded = st.file_uploader("ارفع صورة الآفة · Upload a lesion image", type=["jpg", "jpeg", "png"])
 
 if uploaded is not None:
     image = Image.open(uploaded).convert("RGB")
     col1, col2 = st.columns(2)
 
     with col1:
-        st.image(image, caption="الصورة المرفوعة", use_container_width=True)
+        st.image(image, caption="الصورة المرفوعة · Uploaded image", use_container_width=True)
 
     probs = predict(model, to_tensor(image))
     order = torch.argsort(probs, descending=True)
     top = int(order[0])
 
     with col2:
-        st.metric("التصنيف المتوقع", AR.get(classes[top], classes[top]))
-        st.metric("درجة الثقة", f"{probs[top].item() * 100:.1f}%")
+        st.metric("التصنيف المتوقع · Predicted class", AR.get(classes[top], classes[top]))
+        st.metric("درجة الثقة · Confidence", f"{probs[top].item() * 100:.1f}%")
 
-    st.subheader("الاحتمالات لكل فئة")
+    st.subheader("الاحتمالات لكل فئة · Probability per class")
     for i in order.tolist():
         st.progress(
             float(probs[i]),
-            text=f"{AR.get(classes[i], classes[i])} ({SHORT.get(classes[i], '')}) — {probs[i].item() * 100:.1f}%",
+            text=f"{AR.get(classes[i], classes[i])} · {classes[i]} ({SHORT.get(classes[i], '')}) — {probs[i].item() * 100:.1f}%",
         )
 
     mel_p = float(probs[MEL_INDEX])
     st.divider()
-    st.subheader("احتمال الميلانوما")
-    st.write(f"احتمال الميلانوما في الصورة دي: **{mel_p * 100:.1f}%**")
+    st.subheader("درجة الموديل للميلانوما · Model melanoma score")
+    st.write(f"درجة الموديل للميلانوما في الصورة دي: **{mel_p * 100:.1f}%**  ·  model score, not a diagnosis")
     if mel_p >= MEL_THRESHOLD:
         st.warning(
-            f"الاحتمال فوق نقطة التشغيل ({MEL_THRESHOLD}) اللي اختارناها على الـvalidation "
-            "عشان نمسك 90% من حالات الميلانوما. ده مش تشخيص، بس إشارة تستاهل مراجعة دكتور جلدية."
+            f"الدرجة فوق نقطة التشغيل ({MEL_THRESHOLD}) اللي اختارناها على الـvalidation "
+            "عشان نمسك 90% من حالات الميلانوما.\n"
+            f"Above the operating point ({MEL_THRESHOLD}), chosen on validation for "
+            "melanoma recall >= 0.90. A model score, not a diagnosis."
         )
     else:
         st.info(
-            f"الاحتمال تحت نقطة التشغيل ({MEL_THRESHOLD}). "
-            "نقطة التشغيل دي بتخلي الموديل يمسك حالات ميلانوما أكتر، وثمنها إنه بيقلّل الدقة على الفئات التانية."
+            f"الدرجة تحت نقطة التشغيل ({MEL_THRESHOLD}). نقطة التشغيل دي بترفع الاستدعاء "
+            "وثمنها دقة أقل على الفئات التانية، وكونها تحت العتبة مش معناه إن مفيش حاجة.\n"
+            f"Below the operating point ({MEL_THRESHOLD}): a high-recall setting, paid for "
+            "with lower precision elsewhere. Being below it does not rule anything out."
         )
 
-    with st.expander("تفاصيل تقنية"):
+    with st.expander("تفاصيل تقنية · Technical details"):
         st.write("- الموديل: ResNet-18 مدرّب على HAM10000، 7 فئات، 224×224، تطبيع ImageNet")
         st.write("- التوقع بمتوسط 8 تحويلات (TTA): الأصل + قلب أفقي ورأسي + دوران 90 و270 درجة")
         st.write(f"- عدد البارامترات: {sum(p.numel() for p in model.parameters()):,}")
